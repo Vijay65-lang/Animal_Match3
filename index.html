@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animal Cascade: High-Impact Match-3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for cinematic sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900;200&display=swap');
+        
+        /* Custom Tailwind Configuration for intense colors */
+        :root {
+            --gem-size: 50px;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #0f172a; /* Deep blue/slate background */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+            overflow: hidden; /* Prevent shake from causing scrollbars */
+        }
+        
+        .game-container {
+            background-color: #1e293b; /* Dark metallic card background */
+            padding: 2rem;
+            border-radius: 1.5rem;
+            /* Blue/Teal glow for the animal theme */
+            box-shadow: 0 0 40px rgba(0, 191, 255, 0.2), 0 0 20px rgba(255, 165, 0, 0.4);
+            max-width: 95%;
+            width: fit-content;
+            margin: auto;
+            position: relative;
+            z-index: 10;
+        }
+
+        /* The game board grid */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(8, var(--gem-size));
+            grid-template-rows: repeat(8, var(--gem-size));
+            gap: 4px;
+            margin: 1rem 0;
+            background-color: #0c121e;
+            border: 4px solid #334155;
+            border-radius: 12px;
+            position: relative;
+            transition: transform 0.05s ease-out; /* For screen shake */
+        }
+        
+        .piece {
+            width: var(--gem-size);
+            height: var(--gem-size);
+            border-radius: 12px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 28px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5), inset 0 2px 4px rgba(255, 255, 255, 0.2);
+            line-height: 1; 
+            position: relative;
+            
+            /* --- ANIMATION CORE --- */
+            /* Add transition for smooth falling and swapping */
+            transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), 
+                        opacity 0.2s linear, 
+                        box-shadow 0.1s;
+        }
+
+        /* --- Piece Specific Styles (Animal Colors) --- */
+        .piece-A { background-color: #ff8c00; color: white; } /* Lion (Orange) */
+        .piece-B { background-color: #32cd32; color: black; } /* Frog (Lime Green) */
+        .piece-C { background-color: #2c3e50; color: white; } /* Panda (Dark Slate) */
+        .piece-D { background-color: #4682b4; color: white; } /* Penguin (Steel Blue) */
+        .piece-E { background-color: #d2691e; color: white; } /* Fox (Brown/Chocolate) */
+
+        .selected {
+            transform: scale(1.1) rotate(2deg);
+            border: 4px solid #00ffff; /* Cyan selection border */
+            box-shadow: 0 0 15px #00ffff, 0 8px 10px rgba(0, 0, 0, 0.7);
+            z-index: 20;
+        }
+
+        /* --- Screen Shake Effect --- */
+        @keyframes shake-1 {
+            0%, 100% { transform: translate(0, 0) rotate(0); }
+            10% { transform: translate(-1px, 1px) rotate(-0.5deg); }
+            20% { transform: translate(1px, -1px) rotate(0.5deg); }
+            30% { transform: translate(-1px, 1px) rotate(-0.5deg); }
+            40% { transform: translate(1px, -1px) rotate(0.5deg); }
+            50% { transform: translate(-1px, 1px) rotate(-0.5deg); }
+        }
+        .board-shake {
+            animation: shake-1 0.4s cubic-bezier(.36,.07,.19,.97) both;
+            transform-origin: center center;
+            backface-visibility: hidden;
+            perspective: 1000px;
+        }
+
+        /* --- Particle Shatter Effect (The 'Blast') --- */
+        .shatter-particle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: currentColor; /* Inherits color from the piece */
+            border-radius: 2px;
+            pointer-events: none;
+            z-index: 50;
+            opacity: 1;
+            transform-origin: center;
+        }
+
+        @keyframes explode {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: translate(var(--dx), var(--dy)) scale(0); opacity: 0; }
+        }
+
+        .shatter-particle.animate {
+            animation: explode 0.3s forwards;
+            animation-timing-function: cubic-bezier(0.1, 0.9, 0.6, 1.5); /* Springy blast */
+        }
+        
+        /* --- Floating Score Pop-up Effect --- */
+        .score-popup {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            font-weight: 900;
+            font-size: 2.5rem; /* Larger impact score */
+            color: #ffcc00; /* Gold */
+            text-shadow: 0 0 10px rgba(255, 100, 0, 0.8), 0 0 20px rgba(255, 255, 255, 0.5);
+            opacity: 0;
+            animation: scoreFloat 1s forwards ease-out;
+            pointer-events: none;
+            z-index: 60;
+        }
+
+        @keyframes scoreFloat {
+            0% { transform: translate(-50%, 0); opacity: 0.5; }
+            20% { opacity: 1; }
+            100% { transform: translate(-50%, -100px); opacity: 0; font-size: 2rem; }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col">
+    <div class="game-container">
+        <div id="message-container" class="absolute inset-0 flex items-center justify-center pointer-events-none z-50">
+            <!-- Messages will be inserted here -->
+        </div>
+
+        <h1 class="text-4xl font-black text-center mb-4 text-orange-400 uppercase tracking-widest">Animal Cascade</h1>
+        <p class="text-sm text-center text-gray-400">Match 3 or more of the same animal to trigger a jungle frenzy!</p>
+
+        <div class="flex justify-between items-center mb-4 text-lg">
+            <div class="p-2 bg-gray-800 rounded-lg shadow-inner">Score: <span id="score-display" class="font-bold text-yellow-400">0</span></div>
+            <div class="p-2 bg-gray-800 rounded-lg shadow-inner">
+                Level: <span id="level-display" class="font-bold text-cyan-400">1</span> | 
+                Moves: <span id="moves-display" class="font-bold text-red-500">20</span>
+            </div>
+            <div class="p-2 bg-gray-800 rounded-lg shadow-inner">Target: <span id="target-display" class="font-bold text-green-400">1000</span></div>
+        </div>
+
+        <div id="game-board">
+            <!-- Grid pieces will be inserted here by JavaScript -->
+        </div>
+
+        <div class="flex justify-center space-x-4 mt-6">
+            <button onclick="window.initGame(true);" class="px-6 py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow-lg transition transform hover:scale-105">
+                New Game (Reset Total)
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        // Firebase Imports and Global Variables
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global Firebase vars (provided by the environment)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        let db, auth;
+        let userId = 'anon';
+        let isAuthReady = false;
+
+        // Game State Variables
+        let board = [];
+        const BOARD_SIZE = 8;
+        // New animal piece types
+        const PIECE_TYPES = ['A', 'B', 'C', 'D', 'E']; 
+        // Updated EMOJIS for better visual clarity
+        const EMOJIS = {
+            'A': '🦁', // Lion
+            'B': '🐸', // Frog
+            'C': '🐼', // Panda
+            'D': '🐧', // Penguin
+            'E': '🦊'  // Fox
+        };
+        
+        let score = 0; // Represents the score for the current level (resets on level up)
+        let totalScore = 0; // Tracks overall score for high score purposes
+        let movesLeft = 20;
+        let currentLevel = 1;
+        let levelTarget = 1000;
+        let selectedPiece = null; // {x: x, y: y}
+        let gameActive = false;
+        let boardElement;
+        let messageContainer;
+        let GEM_SIZE = 50; // Will be updated on load from CSS var
+
+        // --- Game Setup ---
+
+        function setupFirebase() {
+            if (!firebaseConfig) return;
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                } else {
+                    userId = crypto.randomUUID(); // Fallback for truly anonymous/unauthenticated users
+                }
+                isAuthReady = true;
+                console.log("Firebase Auth Ready. User ID:", userId);
+            });
+
+            if (initialAuthToken) {
+                signInWithCustomToken(auth, initialAuthToken).catch(e => {
+                    console.error("Custom token sign in failed:", e);
+                    signInAnonymously(auth);
+                });
+            } else {
+                signInAnonymously(auth);
+            }
+        }
+        
+        // --- Sound Effects using Tone.js (Higher Impact) ---
+
+        let matchSynth, blastNoise, uiClickSynth;
+        
+        function initAudio() {
+            if (!matchSynth) {
+                // High-frequency synth for small matches
+                matchSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0.0, release: 0.05 },
+                    volume: -10
+                }).toDestination();
+                
+                // Deep, loud noise for blasts (The "Realistic" Impact)
+                blastNoise = new Tone.NoiseSynth({
+                    noise: { type: 'white' },
+                    envelope: { attack: 0.01, decay: 0.2, sustain: 0.0, release: 0.1, attackCurve: 'exponential' },
+                    volume: -5 
+                }).toDestination();
+
+                // UI click sound
+                uiClickSynth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.005, decay: 0.05, sustain: 0.0, release: 0.05 },
+                    volume: -15
+                }).toDestination();
+            }
+        }
+
+        function playMatchSound() {
+            if (Tone.context.state !== 'running') Tone.start();
+            // Explicitly pass Tone.now() to ensure the note is scheduled immediately
+            matchSynth.triggerAttackRelease(['C5', 'E5'], '8n', Tone.now()); 
+        }
+
+        function playBlastSound(size) {
+            if (Tone.context.state !== 'running') Tone.start();
+            // The larger the match, the deeper the frequency and longer the blast
+            blastNoise.volume.rampTo(-1 * (size - 2), 0.1); // Volume increases with size
+            blastNoise.triggerAttackRelease(0.2 + size * 0.05, Tone.now());
+        }
+
+        function playGameOverSound() {
+            if (Tone.context.state !== 'running') Tone.start();
+            matchSynth.triggerAttackRelease(['C2', 'G#1'], '0.5', Tone.now());
+        }
+
+        function playLevelUpSound() {
+            if (Tone.context.state !== 'running') Tone.start();
+            matchSynth.triggerAttackRelease(['C6', 'E6', 'G6'], '0.3', Tone.now());
+        }
+
+        // --- Board Initialization ---
+
+        function createBoard() {
+            const newBoard = Array(BOARD_SIZE).fill(0).map(() => Array(BOARD_SIZE).fill(null));
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    newBoard[y][x] = randomPiece();
+                    // Basic check to prevent starting matches
+                    while (checkMatchAt(x, y, newBoard).length >= 3) {
+                        newBoard[y][x] = randomPiece();
+                    }
+                }
+            }
+            return newBoard;
+        }
+
+        function randomPiece() {
+            return PIECE_TYPES[Math.floor(Math.random() * PIECE_TYPES.length)];
+        }
+
+        /**
+         * Checks if the piece at (x, y) is part of a match of 3 or more (used for initial board setup).
+         * Returns an array of matched coordinates (or an empty array if no match).
+         */
+        function checkMatchAt(x, y, currentBoard) {
+            const type = currentBoard[y][x];
+            if (!type) return [];
+            
+            let matches = new Set();
+            
+            // Check Horizontal
+            let horizontal = [{x, y}];
+            
+            // Look left
+            for (let i = x - 1; i >= 0 && currentBoard[y][i] === type; i--) {
+                horizontal.push({x: i, y});
+            }
+            // Look right
+            for (let i = x + 1; i < BOARD_SIZE && currentBoard[y][i] === type; i++) {
+                horizontal.push({x: i, y});
+            }
+            
+            if (horizontal.length >= 3) {
+                horizontal.forEach(p => matches.add(`${p.x},${p.y}`));
+            }
+
+            // Check Vertical
+            let vertical = [{x, y}];
+            
+            // Look up
+            for (let j = y - 1; j >= 0 && currentBoard[j][x] === type; j--) {
+                vertical.push({x, y: j});
+            }
+            // Look down
+            for (let j = y + 1; j < BOARD_SIZE && currentBoard[j][x] === type; j++) {
+                vertical.push({x, y: j});
+            }
+
+            if (vertical.length >= 3) {
+                vertical.forEach(p => matches.add(`${p.x},${p.y}`));
+            }
+            
+            // Convert set of unique coordinates back to an array of objects for the caller
+            return Array.from(matches).map(s => {
+                const [x, y] = s.split(',').map(Number);
+                return {x, y};
+            });
+        }
+
+        window.initGame = function(resetTotal = true) {
+            initAudio();
+
+            if (resetTotal) {
+                totalScore = 0; // Reset total score only on 'New Game' button press
+                currentLevel = 1;
+            }
+            
+            // Always reset the level score for the current attempt, as requested
+            score = 0; 
+            movesLeft = 20;
+            gameActive = true;
+            selectedPiece = null;
+            levelTarget = calculateLevelTarget(currentLevel);
+            
+            board = createBoard();
+            
+            boardElement.innerHTML = ''; // Clear board
+            messageContainer.innerHTML = ''; // Clear messages
+
+            drawBoard();
+            updateDisplay();
+        };
+
+        // --- Core Game Logic ---
+
+        function updateDisplay() {
+            document.getElementById('score-display').textContent = score.toLocaleString(); // Current Level Score
+            document.getElementById('moves-display').textContent = movesLeft;
+            document.getElementById('level-display').textContent = currentLevel;
+            document.getElementById('target-display').textContent = levelTarget.toLocaleString();
+        }
+
+        function calculateLevelTarget(level) {
+            return 1000 + (level - 1) * 2500;
+        }
+
+        function getPieceElement(x, y) {
+            // Use querySelector to find the exact piece based on data attributes
+            return boardElement.querySelector(`[data-x="${x}"][data-y="${y}"]`);
+        }
+        
+        /** * The ultra-realistic 'Blast into Pieces' Effect
+         * Generates temporary div particles that fly outward and fade.
+         */
+        function createShatterEffect(pieceElement, pieceType) {
+            const rect = pieceElement.getBoundingClientRect();
+            // Use color related to the piece type for a coordinated blast effect
+            const pieceColor = window.getComputedStyle(pieceElement).backgroundColor;
+            const colors = ['#ffffff', '#00ffff', '#ff0000', pieceColor];
+            const boardRect = boardElement.getBoundingClientRect();
+
+            for (let i = 0; i < 4; i++) {
+                const particle = document.createElement('div');
+                particle.className = 'shatter-particle animate';
+                
+                // Set the color for impact
+                particle.style.backgroundColor = colors[i % colors.length];
+
+                // Calculate initial position relative to the board container
+                const initialX = rect.left + rect.width / 2 - boardRect.left - 5; 
+                const initialY = rect.top + rect.height / 2 - boardRect.top - 5;
+                
+                // Calculate random trajectory (outward directions)
+                const angle = (i * 90) + (Math.random() * 30 - 15); // Spread them in four main directions
+                const distance = 40 + Math.random() * 20; // How far they travel
+                const dx = Math.cos(angle * Math.PI / 180) * distance;
+                const dy = Math.sin(angle * Math.PI / 180) * distance;
+
+                particle.style.left = `${initialX}px`;
+                particle.style.top = `${initialY}px`;
+                particle.style.setProperty('--dx', `${dx}px`);
+                particle.style.setProperty('--dy', `${dy}px`);
+                
+                boardElement.appendChild(particle);
+
+                // Clean up the particle after the animation finishes
+                setTimeout(() => particle.remove(), 400); 
+            }
+        }
+
+        /** * Screen Shake for High-Impact Feel 
+         * Magnitude determined by the number of matches.
+         */
+        function shakeBoard(magnitude) {
+            // Apply a shake
+            boardElement.classList.add('board-shake');
+            setTimeout(() => {
+                boardElement.classList.remove('board-shake');
+            }, 400); // Duration matches the CSS animation
+        }
+        
+        /**
+         * Shows a floating score pop-up over a specified grid coordinate.
+         * @param {number} x - The x coordinate.
+         * @param {number} y - The y coordinate.
+         * @param {number} value - The score value to display.
+         */
+        function showScorePopup(x, y, value) {
+            const pieceElement = getPieceElement(x, y);
+            if (!pieceElement) return;
+
+            // Get piece position relative to the board
+            const rect = pieceElement.getBoundingClientRect();
+            const boardRect = boardElement.getBoundingClientRect();
+            
+            const popup = document.createElement('div');
+            popup.className = 'score-popup';
+            popup.textContent = `+${value.toLocaleString()}`;
+            
+            // Position the popup exactly over the destroyed piece's center
+            const boardRelativeX = (rect.left + rect.width / 2) - boardRect.left;
+            const boardRelativeY = (rect.top + rect.height / 2) - boardRect.top;
+
+            popup.style.left = `${boardRelativeX}px`;
+            popup.style.top = `${boardRelativeY}px`;
+
+            boardElement.appendChild(popup);
+
+            // Remove the popup after animation
+            setTimeout(() => popup.remove(), 1000); 
+        }
+
+
+        function drawBoard() {
+            // Use a fragment to perform DOM updates only once, preventing flicker
+            const fragment = document.createDocumentFragment();
+            const existingPieces = boardElement.querySelectorAll('.piece');
+            const pieceMap = {};
+
+            // Map existing pieces by their current coordinates
+            existingPieces.forEach(piece => {
+                const x = piece.dataset.x;
+                const y = piece.dataset.y;
+                pieceMap[`${x},${y}`] = piece;
+                
+                // Remove the old piece element from the board for now
+                piece.remove();
+            });
+
+            // Recreate the board structure, reusing existing pieces where possible
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    const pieceType = board[y][x];
+                    let piece = pieceMap[`${x},${y}`]; // Check if a piece with the current final coordinates exists
+                    
+                    if (!piece) {
+                         // If no piece exists at this final spot, create a new one (newly dropped piece)
+                        piece = document.createElement('div');
+                        // Set the piece starting position far above the grid for the "drop-in" effect
+                        piece.style.transform = `translateY(${-BOARD_SIZE * GEM_SIZE}px)`; 
+                        piece.style.opacity = '0';
+                        
+                        // Wait briefly before applying the final transform
+                        setTimeout(() => {
+                             piece.style.opacity = '1';
+                             piece.style.transform = 'translateY(0)';
+                        }, 50); 
+                        
+                    } else {
+                         // Piece exists, ensure it is reset to its grid position (no transform)
+                         piece.style.transform = 'translateY(0)';
+                    }
+                    
+                    // Update piece attributes regardless of whether it was reused or new
+                    piece.className = `piece piece-${pieceType}`;
+                    piece.textContent = EMOJIS[pieceType];
+                    piece.dataset.x = x;
+                    piece.dataset.y = y;
+                    piece.onclick = () => handlePieceClick(x, y);
+                    
+                    fragment.appendChild(piece);
+                }
+            }
+
+            // Append the entire fragment to the board for a single, fast DOM update
+            boardElement.appendChild(fragment);
+        }
+
+        function handlePieceClick(x, y) {
+            if (!gameActive) return;
+            if (Tone.context.state !== 'running') Tone.start();
+            
+            // FIX: Add a minimal offset (e.g., 0.001 seconds) to Tone.now() to prevent the "Start time must be strictly greater" error during rapid clicks.
+            uiClickSynth.triggerAttackRelease('C6', '16n', Tone.now() + 0.001); 
+
+            const currentElement = getPieceElement(x, y);
+            
+            if (selectedPiece) {
+                if (selectedPiece.x === x && selectedPiece.y === y) {
+                    // Deselect
+                    currentElement.classList.remove('selected');
+                    selectedPiece = null;
+                } else if (isAdjacent(selectedPiece, { x, y })) {
+                    // Attempt swap
+                    swapPieces(selectedPiece, { x, y });
+                    
+                    // Deselect the selected piece visually
+                    getPieceElement(selectedPiece.x, selectedPiece.y)?.classList.remove('selected');
+                    selectedPiece = null;
+                } else {
+                    // Select new piece
+                    getPieceElement(selectedPiece.x, selectedPiece.y)?.classList.remove('selected');
+                    selectedPiece = { x, y };
+                    currentElement.classList.add('selected');
+                }
+            } else {
+                // Select first piece
+                selectedPiece = { x, y };
+                currentElement.classList.add('selected');
+            }
+        }
+
+        function isAdjacent(p1, p2) {
+            return (Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y) === 1);
+        }
+
+        async function swapPieces(p1, p2) {
+            const elem1 = getPieceElement(p1.x, p1.y);
+            const elem2 = getPieceElement(p2.x, p2.y);
+            
+            if (!elem1 || !elem2) return;
+
+            // Calculate movement for visual swap (based on grid position difference)
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+
+            // Apply visual swap using CSS transform
+            elem1.style.transform = `translate(calc(${dx} * (var(--gem-size) + 4px)), calc(${dy} * (var(--gem-size) + 4px)))`;
+            elem2.style.transform = `translate(calc(${-dx} * (var(--gem-size) + 4px)), calc(${-dy} * (var(--gem-size) + 4px)))`;
+
+            // Wait for visual swap animation to complete
+            await new Promise(resolve => setTimeout(resolve, 200)); 
+
+            // Perform in-memory swap
+            [board[p1.y][p1.x], board[p2.y][p2.x]] = [board[p2.y][p2.x], board[p1.y][p1.x]];
+
+            const matches = findMatches();
+            
+            if (matches.length > 0) {
+                movesLeft--;
+                updateDisplay();
+                
+                // Start the cascading destruction!
+                handleMatches(matches);
+            } else {
+                // No match, swap back visually
+                
+                // Immediately update elements' data attributes for correct visual placement before swapping back
+                elem1.dataset.x = p2.x; elem1.dataset.y = p2.y;
+                elem2.dataset.x = p1.x; elem2.dataset.y = p1.y;
+                
+                // Animate elements back to the original position
+                elem1.style.transition = 'transform 0.2s ease-out';
+                elem2.style.transition = 'transform 0.2s ease-out';
+                elem1.style.transform = 'translate(0, 0)';
+                elem2.style.transform = 'translate(0, 0)';
+
+                // Perform in-memory swap back
+                [board[p1.y][p1.x], board[p2.y][p2.x]] = [board[p2.y][p2.x], board[p1.y][p1.x]];
+
+                // Wait for the swap-back animation, then redraw to reset state
+                await new Promise(resolve => setTimeout(resolve, 200));
+                
+                drawBoard(); 
+            }
+            
+            // Check end game conditions only after successful match/destruction
+            if (matches.length > 0 && movesLeft <= 0) {
+                setTimeout(() => {
+                    if (score < levelTarget) {
+                        endGame();
+                    } else {
+                        showLevelComplete();
+                    }
+                }, 500);
+            }
+        }
+
+        function findMatches(currentBoard = board) {
+            const matches = [];
+
+            // Horizontal checks
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x <= BOARD_SIZE - 3; x++) {
+                    const type = currentBoard[y][x];
+                    let match = [];
+                    let k = x;
+                    while (k < BOARD_SIZE && currentBoard[y][k] === type) {
+                        match.push({ x: k, y: y });
+                        k++;
+                    }
+                    if (match.length >= 3) {
+                        matches.push(match);
+                        x = k - 1; // Skip ahead
+                    }
+                }
+            }
+
+            // Vertical checks
+            for (let x = 0; x < BOARD_SIZE; x++) {
+                for (let y = 0; y <= BOARD_SIZE - 3; y++) {
+                    const type = currentBoard[y][x];
+                    let match = [];
+                    let k = y;
+                    while (k < BOARD_SIZE && currentBoard[k][x] === type) {
+                        match.push({ x: x, y: k });
+                        k++;
+                    }
+                    if (match.length >= 3) {
+                        matches.push(match);
+                        y = k - 1; // Skip ahead
+                    }
+                }
+            }
+
+            return matches;
+        }
+
+        async function handleMatches(matches) {
+            if (matches.length === 0) {
+                // Final check for end game if moves were already zero
+                if (movesLeft <= 0) {
+                    if (score < levelTarget) {
+                        endGame();
+                    } else {
+                        showLevelComplete();
+                    }
+                }
+                return;
+            }
+
+            // Combine all matched pieces into a single set for scoring and destruction
+            const allMatchedPieces = new Set();
+            matches.forEach(match => {
+                match.forEach(p => allMatchedPieces.add(`${p.x},${p.y}`));
+            });
+
+            // Calculate score for this sequence
+            const matchScore = allMatchedPieces.size * 100 * currentLevel;
+            score += matchScore; // Score for current level target
+            totalScore += matchScore; // Score for high score tracking
+            updateDisplay();
+
+            // Use the first matched piece as the anchor for the score pop-up
+            const firstMatchPiece = matches[0][0]; 
+            showScorePopup(firstMatchPiece.x, firstMatchPiece.y, matchScore);
+            
+            // The destruction and visual impact happens here
+            await destroyPieces(matches);
+            
+            // After pieces are destroyed and refilled, wait for the fall animation to finish
+            setTimeout(() => {
+                const cascadingMatches = findMatches();
+                if (cascadingMatches.length > 0) {
+                    handleMatches(cascadingMatches); // Recursive call for cascade
+                } else {
+                    // Check if level target is met after all cascades
+                    if (score >= levelTarget) {
+                        showLevelComplete();
+                    }
+                }
+            }, 300); // 300ms delay: 150ms destruction + 200ms fall animation
+        }
+        
+        // The core 'blast' function
+        async function destroyPieces(matches) {
+            if (Tone.context.state !== 'running') Tone.start();
+
+            // 1. Screen Shake & Audio Impact
+            const allMatchedPieces = new Set();
+            matches.forEach(match => match.forEach(p => allMatchedPieces.add(`${p.x},${p.y}`)));
+            
+            if (allMatchedPieces.size >= 4) {
+                shakeBoard(allMatchedPieces.size); 
+                playBlastSound(allMatchedPieces.size); 
+            } else {
+                playMatchSound();
+            }
+
+            // 2. Prepare for destruction (shatter effect and nullify in memory)
+            const piecesToDestroy = new Set();
+            matches.forEach(match => {
+                match.forEach(p => piecesToDestroy.add(`${p.x},${p.y}`));
+            });
+
+            piecesToDestroy.forEach(coord => {
+                const [x, y] = coord.split(',').map(Number);
+                
+                // 3. Shatter Effect & Fade Out
+                const pieceElement = getPieceElement(x, y);
+                if (pieceElement && board[y][x]) { 
+                    createShatterEffect(pieceElement, board[y][x]);
+                    
+                    // Immediately start hiding the original piece
+                    pieceElement.style.transition = 'opacity 0.1s';
+                    pieceElement.style.opacity = '0';
+                    
+                    // Mark the piece as destroyed (null)
+                    board[y][x] = null; 
+                }
+            });
+
+            // Wait for the destruction/fade-out
+            await new Promise(resolve => setTimeout(resolve, 150)); 
+            
+            // 4. Apply Gravity and Redraw/Animate the falling
+            applyGravity();
+            drawBoard(); // Redraw handles the fall animation via CSS transition.
+        }
+
+        function applyGravity() {
+            // This function updates the board state *before* the drawBoard function animates the pieces.
+            
+            // 1. Calculate how far each piece needs to fall and refill at the top
+            for (let x = 0; x < BOARD_SIZE; x++) {
+                let newCol = [];
+                for (let y = BOARD_SIZE - 1; y >= 0; y--) {
+                    if (board[y][x] !== null) {
+                        newCol.push(board[y][x]);
+                    }
+                }
+                
+                // 2. Refill missing pieces at the top
+                while (newCol.length < BOARD_SIZE) {
+                    newCol.push(randomPiece());
+                }
+                
+                // 3. Write the new column back to the board
+                for (let y = 0; y < BOARD_SIZE; y++) {
+                    board[y][x] = newCol[BOARD_SIZE - 1 - y];
+                }
+            }
+        }
+        
+        /** * Destroys every piece on the board with a high-impact blast. 
+         * Called when the level is completed.
+         */
+        async function blastAllPieces() {
+            if (Tone.context.state !== 'running') Tone.start();
+
+            const pieceCount = BOARD_SIZE * BOARD_SIZE;
+            shakeBoard(pieceCount / 8); 
+            playBlastSound(10); // Super loud blast sound
+
+            for (let y = 0; y < BOARD_SIZE; y++) {
+                for (let x = 0; x < BOARD_SIZE; x++) {
+                    const pieceElement = getPieceElement(x, y);
+                    if (pieceElement && board[y][x]) { 
+                        // Blast visual effect for every single animal
+                        createShatterEffect(pieceElement, board[y][x]);
+                        
+                        pieceElement.style.transition = 'opacity 0.1s';
+                        pieceElement.style.opacity = '0';
+                        board[y][x] = null; // Clear in memory
+                    }
+                }
+            }
+            
+            // Wait for the visual destruction before showing the message
+            await new Promise(resolve => setTimeout(resolve, 300)); 
+            boardElement.innerHTML = '';
+        }
+
+        // --- Game Flow and Messaging ---
+
+        async function showLevelComplete() {
+            gameActive = false;
+            
+            // 1. Run the total board blast as requested
+            await blastAllPieces(); 
+            
+            // 2. Play level up sound after the blast
+            playLevelUpSound();
+
+            const message = document.createElement('div');
+            message.className = 'message-box pointer-events-auto bg-green-900/95 border-4 border-green-500 text-white p-6 rounded-2xl shadow-2xl text-center backdrop-blur-sm transform scale-110 transition-all duration-300';
+            message.innerHTML = `
+                <h2 class="text-3xl mb-4 font-black text-green-300">LEVEL ${currentLevel} CLEARED!</h2>
+                <p class="text-xl mb-6">Total Score: <span class="text-yellow-400 font-bold">${totalScore.toLocaleString()}</span></p>
+                <button onclick="window.nextLevel(); document.getElementById('message-container').innerHTML = '';" class="mt-4 px-6 py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-xl shadow-lg transition transform hover:scale-105">
+                    START NEXT LEVEL (Target: ${calculateLevelTarget(currentLevel + 1).toLocaleString()})
+                </button>
+            `;
+            messageContainer.appendChild(message);
+        }
+
+        /** Function called by the Level Complete message to start the next level. */
+        window.nextLevel = function() {
+            currentLevel++;
+            score = 0; // Reset score for the new level, as requested
+            window.initGame(false); 
+        };
+
+        /** Ends the game when moves run out and the level objective is not met. */
+        function endGame() {
+            gameActive = false;
+            playGameOverSound();
+            window.saveHighScore(totalScore);
+
+            const finalMessage = document.createElement('div');
+            finalMessage.className = 'message-box pointer-events-auto bg-red-900/95 border-4 border-red-500 text-white p-6 rounded-2xl shadow-2xl text-center backdrop-blur-sm transform scale-110 transition-all duration-300';
+            finalMessage.innerHTML = `
+                <h2 class="text-3xl mb-4 font-black text-red-300">GAME OVER!</h2>
+                <p class="text-lg">Failed to reach target for Level ${currentLevel}.</p>
+                <p class="text-xl">Final Total Score: <span class="text-red-400 font-bold">${totalScore.toLocaleString()}</span></p>
+                <button onclick="window.initGame(true); document.getElementById('message-container').innerHTML = '';" class="mt-4 px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold">Start New Game</button>
+            `;
+            messageContainer.appendChild(finalMessage);
+        }
+
+        // --- High Score Logic (Uses Firebase) ---
+
+        window.saveHighScore = async (currentScore) => {
+            if (!isAuthReady || !db) return;
+
+            const scoreRef = doc(db, "artifacts", appId, "users", userId, "high_score", "match3");
+            const publicScoreRef = doc(db, "artifacts", appId, "public", "data", "high_scores", userId);
+            
+            try {
+                const docSnap = await getDoc(scoreRef);
+                const currentHighScore = docSnap.exists() ? docSnap.data().score : 0;
+                
+                if (currentScore > currentHighScore) {
+                    await setDoc(scoreRef, { score: currentScore, userId: userId });
+                    console.log("New private high score saved!");
+                    await setDoc(publicScoreRef, { score: currentScore, userId: userId });
+                }
+            } catch (e) {
+                console.error("Error saving high score:", e);
+            }
+        };
+
+        // --- Initialization ---
+
+        document.addEventListener('DOMContentLoaded', () => {
+            boardElement = document.getElementById('game-board');
+            messageContainer = document.getElementById('message-container');
+            
+            // Calculate GEM_SIZE from CSS variable to use in JS calculations for gravity
+            const rootStyle = getComputedStyle(document.documentElement);
+            const gemSizeStr = rootStyle.getPropertyValue('--gem-size');
+            GEM_SIZE = parseInt(gemSizeStr.replace('px', '').trim(), 10);
+            if (isNaN(GEM_SIZE)) GEM_SIZE = 50; // Fallback just in case
+
+            setupFirebase();
+            // Start the game after Firebase attempts to initialize (it will start the game even if Firebase fails)
+            setTimeout(() => window.initGame(true), 100); 
+        });
+
+    </script>
+</body>
+</html>
